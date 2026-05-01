@@ -1,0 +1,130 @@
+% ============================================================
+% Sections III and IV.1 — Paste under the existing
+% \section{Data Analyses and Assessments} and
+% \subsection{Logistic Regression Model} headers.
+%
+% Upload these 5 PNGs to figures/ in Overleaf:
+%   fig_rate_environment.png
+%   fig_outcomes_and_fico.png
+%   fig_rate_incentive_dist.png
+%   fig_empirical_cpr.png
+%   fig_coefficients.png
+% ============================================================
+
+
+% ── Under \section{Data Analyses and Assessments} ──
+
+\subsection{Sources and Structure of Data}
+
+Two public datasets are used by the estimation pipeline.
+
+\paragraph{Freddie Mac SFLLD.}
+The Freddie Mac Single-Family Loan-Level Dataset comes in pairs of text files for each vintage year. The origination file has one row for each loan and 32 pipe-delimited columns with information about the borrower and the loan at closing. The monthly performance file has one row for each loan per calendar month and 32 columns that track payment status, balance, delinquency, and terminal events. We use the Sample Dataset release for the years 2017 to 2020, which has 50,000 loans for each year and 200,000 loans in total. Performance histories go through September 2025, which means that the time between when the loan was made and when it was paid off ranges from 68 to 104 months, depending on the vintage.
+
+\paragraph{MORTGAGE15US.}
+Every week, the Federal Reserve Bank of St.\ Louis publishes the Freddie Mac Primary Mortgage Market Survey average 15-year fixed rate (MORTGAGE15US). We got 1,808 weekly observations from August 1991 to April 2026 and turned them into monthly averages. This series gives the market-rate part of the rate-incentive feature that was talked about in Section~II.
+
+\subsection{Cleaning and Filtering Data}
+
+To get the target population from the 200,000 raw loans, four filters were used in order. First, we only kept loans with an Original Loan Term of 180 months. This limits the population to 15-year mortgages and removes about 77\% of the sample, which is made up of 30-year and other terms with longer PSA ramps, different incentive thresholds, and lower average credit quality. Second, we kept only the Amortization Type that was equal to FRM. In this vintage window, no ARMs pass the term filter, but the check is kept for safety. Third, we left out loans with a HARP Indicator of Y. HARP refinances have different equity limits and effects on borrower selection that would mess up the rate-incentive coefficient. Fourth, we got rid of loans with a Credit Score of 9999, which is Freddie Mac's missing-value sentinel. About 600 loans were taken out, and all of the loans that are still there have valid FICO scores from the time they were made.
+
+There are 26,115 loans in the filtered population. The performance files for these loans have 8,911,157 raw monthly rows. Restricting to the 26,115 filtered loans brings this to 1,306,565 rows. The modelling panel has 1,291,024 loan-month observations after excluding rows recorded after each loan's terminal event.
+
+\subsection{Feature Construction}
+
+We kept sixteen of the 32 columns in the origination file as loan-level covariates: credit score, first payment date, original CLTV, DTI, UPB, LTV, interest rate, channel, occupancy, property type, loan purpose, number of borrowers, first-time-homebuyer flag, number of units, property state, and amortization type. Eight columns from the performance file were kept: loan sequence number, reporting period, current UPB, delinquency status, loan age, remaining months, zero balance code, and estimated LTV (ELTV).
+
+The specification is based on three derived features. To get the rate incentive, you take the \texttt{orig\_rate} and subtract the \texttt{market\_rate\_pct}. You do this by merging the FRED monthly rate onto the performance file's reporting period. If the value is positive, it means that the borrower's coupon rate is higher than the current market rate, which gives them a financial reason to refinance. The PSA age spline has two parts: \texttt{age\_ramp} is the smaller of \texttt{loan\_age} and 30, and \texttt{age\_post} is \texttt{loan\_age} minus 30, but it can't be less than zero. This makes a linear ramp through month 30 and a different slope after that. Log loan size is the natural log of the original UPB. This takes into account the heavy-tailed balance distribution and the link between loan size and savings on refinancing.
+
+Figure~\ref{fig:rate-env} shows the 15-year market rate path over the observation window, with median origination rates for each vintage overlaid.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{figures/fig_rate_environment.png}
+    \caption{15-year mortgage rate environment (FRED MORTGAGE15US) with median origination rates by vintage year. The 2020--2021 trough creates the positive rate incentive that drives the prepayment wave in the 2017--2018 vintages.}
+    \label{fig:rate-env}
+\end{figure}
+
+The Zero Balance Code in Column 9 of the performance file is where the target variable comes from. Freddie Mac keeps track of why a loan's balance goes to zero. Code 01 means the loan was prepaid voluntarily. Codes 02, 03, and 09 mean that there was a credit event (third-party sale, short sale, or REO). The binary target \texttt{prepaid\_this\_month} is set to one in the last month for prepaying loans and zero in all previous months that were at risk.
+
+\subsection{Descriptive Statistics}
+
+The filtered group has 26,115 loans and 1,291,024 loan-month observations that are at risk. Of these loans, 15,472 (59.3\%) paid off early on their own, 8 (0.03\%) had a credit event, and 10,635 (40.7\%) are still active as of September 2025. The median FICO score at the start of the loan is 762, the median interest rate is 3.375\%, the median UPB is \$196,000, the median LTV is 67\%, and the median DTI is 33\%. From February 2017 to September 2025, loans were observed for up to 104 months.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figures/fig_outcomes_and_fico.png}
+    \caption{Left: terminal outcome counts across the 26,115 loans. Right: origination-time FICO distribution (median = 762).}
+    \label{fig:outcomes-fico}
+\end{figure}
+
+The 1,900-to-1 dominance ratio mentioned in Section~I comes from only 8 defaults out of 15,472 prepayments. FICO scores are mostly between 720 and 800, which is typical for the conforming 15-year FRM population.
+
+The rate incentive goes from about $-3$~pp to $+2$~pp for the whole panel. There are two modes in the distribution: a big group of negative-incentive observations from the high-rate period from 2022 to 2025 and a right tail of positive-incentive observations from the low-rate period from 2020 to 2021.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{figures/fig_rate_incentive_dist.png}
+    \caption{Distribution of rate incentive (\texttt{orig\_rate} $-$ \texttt{market\_rate}) across 1.29M at-risk loan-month observations. Observations right of the dashed line carry positive refi incentive.}
+    \label{fig:incentive-dist}
+\end{figure}
+
+The CPR goes up from 3.9\% at months 0--6 to 18.0\% at months 12--18. This is when the 2020--2021 refinancing wave hit the 2017--2018 vintage loans, which had coupons that were 100 to 200 basis points higher than the market rate at the time. After that, it drops to 8.7\% for months 60--120 because the 2022--2023 rate spike took away the incentive to refinance, and the remaining pool was mostly made up of borrowers who weren't going to refinance anyway. This is the shape of the PSA-with-incentive that the age spline and rate-incentive terms in the logistic regression need to fit.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.78\textwidth]{figures/fig_empirical_cpr.png}
+    \caption{Empirical CPR by loan age. The curve follows the PSA seasoning shape modulated by the 2020--2021 rate cycle.}
+    \label{fig:empirical-cpr}
+\end{figure}
+
+\subsection{How It Relates to the Modelling Goal}
+
+The dataset meets the project's modelling needs in three different ways.
+
+\paragraph{Outcome quality.}
+The servicer records Freddie Mac's Zero Balance Code as a direct prepayment indicator. You don't need to guess or assume the result.
+
+\paragraph{Identification.}
+The rate incentive changes from about $-3$~pp to $+2$~pp over the course of a loan month. This means that it can be anything from deep out-of-the-money (no refi incentive) to deep in-the-money (strong incentive). This difference is what allows the regression to find the rate-incentive coefficient. If all loans had come from the same quarter and rates had never changed, the predictor would be the same as the intercept.
+
+\paragraph{Length of time.}
+Loans are watched for 68 to 104 months, which includes the whole PSA ramp (months 0 to 30), the plateau (months 30 to 60), and the early tail (months 60 to 104). The extrapolation to months 105--180 is based on the plateau being stable. The plateau is the part of the seasoning curve that is easiest to predict. Section~II talks about this limit.
+
+
+% ── Under \subsection{Logistic Regression Model} ──
+
+\subsubsection{Model Specification}
+
+The logistic prepayment hazard is a proportional-hazard model with discrete time that is indexed by loan $i$ and calendar month $t$. Rows after a terminal event are not included. The 23-feature specification uses seven continuous predictors from Section~II (\texttt{age\_ramp}, \texttt{age\_post}, \texttt{rate\_incentive\_pp}, \texttt{rate\_incentive} squared, \texttt{credit\_score}, \texttt{oltv}, and log of \texttt{oupb}), four dummy-encoded categorical variables (loan purpose and channel, each with one reference level dropped), and 11 calendar-month dummies (January omitted) to find patterns in refinancing that happen at certain times of the year. The training partition described in Section~4.3.1 is used to find the maximum likelihood estimate.
+
+\subsubsection{Estimation Results}
+
+The model converges after 9 Newton iterations. These are the eight most important economic coefficients: \texttt{rate\_incentive\_pp} (0.452, $z = 52.36$, odds ratio 1.571), log of \texttt{oupb} (0.435, $z = 24.80$, OR 1.544), \texttt{age\_ramp} (0.031, $z = 23.23$, OR 1.031), \texttt{loan\_purpose\_P} (0.219, $z = 8.77$, OR 1.244), \texttt{rate\_incentive} squared (0.027, $z = 6.71$, OR 1.027), \texttt{credit\_score} (0.001, $z = 5.19$, OR 1.001), \texttt{channel\_R} ($-$0.113, $z = -3.35$, OR 0.893), and \texttt{oltv} (0.0001, $z = 0.09$, $p = 0.925$, OR 1.000). The project repository has both the full 23-coefficient table and the statsmodels summary.
+
+The model fit is as follows: log-likelihood $= -61{,}588$; McFadden's pseudo-$R^2 = 0.043$; AIC $= 123{,}221$; BIC $= 123{,}494$; and in-sample AUC $= 0.6885$. The likelihood-ratio test rejects the null hypothesis of all-zero slopes at $p < 0.001$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.70\textwidth]{figures/fig_coefficients.png}
+    \caption{Selected logistic coefficients with 95\% confidence intervals. \texttt{rate\_incentive\_pp} dominates; \texttt{oltv} is indistinguishable from zero.}
+    \label{fig:logistic-coefs}
+\end{figure}
+
+\subsubsection{Statistical Interpretation}
+
+Six of the seven continuous predictors are statistically significant at the 0.1\% level. The only exception is original LTV ($z = 0.09$, $p = 0.925$). This is a population effect, not a data problem. The median LTV here is 67\%, which means that most borrowers already have enough equity that LTV doesn't stop them from refinancing. LTV would probably matter in a sample of 30-year mortgages or high-LTV loans.
+
+The two rate-incentive terms, linear ($z = 52.4$) and quadratic ($z = 6.7$), are the most statistically significant predictors by a wide margin, which supports the project's idea that refinancing incentives drive prepayment economics. The age spline terms ($z = 23.2$ and $z = 7.0$) show that loan seasoning can predict prepayment without taking into account changes in interest rates over time. This supports the PSA-motivated specification.
+
+\subsubsection{Economic Interpretation}
+
+The rate-incentive coefficient is the most important factor for optimizing prices. An odds ratio of 1.571 means that a borrower with a coupon that is one percentage point higher than the market rate is 57.1\% more likely to pay off their loan early in any given month. This coefficient changes the numbers when you run the cash-flow simulator with different APRs. A $+75$~bp loan gives you 50~bp more incentive each month than a $+25$~bp loan. The logistic model turns that gap into a faster predicted prepayment path. The lender gets the higher coupon for a shorter amount of time before the borrower refinances, which lowers UNPV. A positive and significant squared incentive term (OR of 1.027) was added. The relationship is not a straight line. When a borrower's motivation increases, their behaviour becomes more pronounced. Deng et al.\ (2000) identified a similar convexity in a structural option-pricing model, validating that this represents an economic phenomenon rather than a specification artifact.
+
+The second most important factor was the size of the loan. The log-UPB odds ratio of 1.544 means that a loan that is 2.7 times larger has a 54.4\% better chance of being paid off early each month. Even though both borrowers pay the same closing costs for a new loan, a borrower with a \$400,000 mortgage saves twice as much money from a rate drop as someone with a \$200,000 mortgage. If you have a bigger balance, the break-even point moves faster. This makes it hard to raise the price of big loans because any extra spread is quickly refinanced.
+
+According to PSA literature, the age spline worked as it should have. In the first 30 months, each extra month of seasoning raises the chances of prepayment by 3.1\% (OR $= 1.031$). The raw CPR numbers in Section~3.4 show that there is almost no prepayment from months 0 to 6, but it quickly goes up until month 24. After month 30, the \texttt{age\_post} coefficient goes down. In the plateau and burnout area, rate incentives are what make things happen, not loan age.
+
+There are some other results that are worth mentioning. Homebuyers pay off their loans 24\% faster than people who refinance with cash. A cash-out borrower was mostly using their equity and didn't care as much about getting the best rate. On the other hand, a homebuyer was actively looking for the best rate and would jump on a better deal. The FICO effect is 0.1\% per point, which means that in our range of 620 to 820, it makes a 22\% difference in speed. Broker and correspondent originations were 11\% faster than retail channel originations. Servicers might try to keep customers. Since the median LTV of our sample is 67\%, the original LTV had no effect ($p = 0.925$). LTV doesn't stop these borrowers from refinancing because they have a lot of equity.
+
+We didn't need to do post-hoc recalibration before putting the predictions into the survival function for the downstream stages because the logistic gives us well-calibrated probability estimates (the 2019 holdout's Brier score is 0.016, as shown in Section~4.3). The simulator figures out $\texttt{rate\_incentive}(t)$ for each candidate APR bracket by taking the difference between the offered APR and the predicted market rate for 180 months. Putting those numbers through the fitted logistic makes a monthly prepayment hazard path. Lastly, it uses that path and the expected default hazard to figure out each loan's MIP UNPV by using cash flows that are weighted by survival.

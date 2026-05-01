@@ -1,0 +1,10 @@
+{
+  "model": "XGBoost",
+  "auc_train": 0.7522,
+  "auc_test": 0.7238,
+  "brier_train": 0.019901,
+  "brier_test": 0.030458,
+  "n_features": 27,
+  "best_iteration": 105,
+  "scale_pos_weight": 9.48
+}

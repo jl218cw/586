@@ -1,0 +1,18 @@
+# Data files (too large for GitHub)
+data/raw/*.txt
+data/raw/*.csv
+data/processed/
+*.parquet
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
